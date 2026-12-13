@@ -220,7 +220,7 @@ const deviceName = () => /iPhone|Android|iPad/.test(navigator.userAgent) ? 'ス�
 async function enqueue(blob, title, name){
   const item = { id:newId(), blob, title, mime: blob.type || 'audio/webm', ext: extOf(blob.type, name),
                  recordedAt: new Date().toISOString(), device: deviceName() };
-  await qPut(item); if (localStorage.getItem('sm_pass')) { showApp(); renderQueue(); flushQueue(); } else showLogin();
+  await qPut(item); renderQueue(); flushQueue();
 }
 function b64(blob){ return new Promise((res, rej) => { const r = new FileReader();
   r.onload = () => res(String(r.result).split(',')[1]); r.onerror = () => rej(r.error); r.readAsDataURL(blob); }); }
@@ -251,7 +251,7 @@ async function renderQueue(){
     <button class="btn" onclick="flushQueue()">再送</button></div>`).join('') : 'なし';
 }
 window.addEventListener('online', flushQueue);
-renderQueue(); flushQueue();
+if (localStorage.getItem('sm_pass')) { showApp(); renderQueue(); flushQueue(); } else showLogin();
 
 // ---------- 録音 ----------
 let rec = null, chunks = [], t0 = 0, tick = null, stream = null, ac = null, wake = null;
