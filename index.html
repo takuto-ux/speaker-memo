@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1f2937">
+<title>話者メモ</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#1f2937;--mu:#6b7280;--bd:#e5e7eb;--ac:#2563eb;--rd:#dc2626}
+@media (prefers-color-scheme:dark){:root{--bg:#111318;--card:#1b1e25;--tx:#e5e7eb;--mu:#9ca3af;--bd:#2d323c;--ac:#60a5fa;--rd:#f87171}}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;background:var(--bg);color:var(--tx);padding-bottom:env(safe-area-inset-bottom)}
+header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--bd);display:flex;align-items:center;gap:8px;padding:10px 14px}
+header h1{font-size:17px;margin:0;flex:1}
+nav{display:flex;gap:4px}
+nav button,.btn{border:1px solid var(--bd);background:var(--card);color:var(--tx);border-radius:10px;padding:8px 12px;font-size:14px;cursor:pointer}
+nav button.on{background:var(--ac);color:#fff;border-color:var(--ac)}
+.btn.pri{background:var(--ac);color:#fff;border-color:var(--ac)}
+.btn.dan{color:var(--rd)}
+.btn:disabled{opacity:.5}
+main{max-width:760px;margin:0 auto;padding:14px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px;margin-bottom:12px}
+.mu{color:var(--mu);font-size:13px}
+input[type=text],input[type=url],input[type=password]{width:100%;padding:10px;border:1px solid var(--bd);border-radius:10px;background:var(--bg);color:var(--tx);font-size:16px}
+label{display:block;font-size:13px;color:var(--mu);margin:10px 0 4px}
+#recBtn{width:120px;height:120px;border-radius:50%;border:0;background:var(--rd);color:#fff;font-size:18px;font-weight:600;display:block;margin:16px auto;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.2)}
+#recBtn.on{border-radius:28px;animation:pulse 1.4s infinite}
+@keyframes pulse{50%{opacity:.75}}
+#timer{text-align:center;font-size:32px;font-variant-numeric:tabular-nums;margin:4px 0}
+#meter{width:100%;height:10px;background:var(--bg);border-radius:6px;overflow:hidden}
+#meter div{height:100%;width:0;background:var(--ac);transition:width .08s}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.item{display:flex;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--bd);cursor:pointer}
+.item:last-child{border-bottom:0}
+.item .t{flex:1;min-width:0}
+.item .t b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip{font-size:12px;padding:3px 8px;border-radius:999px;background:var(--bg);border:1px solid var(--bd);white-space:nowrap}
+.chip.done{color:#16a34a}.chip.error{color:var(--rd)}.chip.processing{color:#d97706}
+.tl{position:relative;height:34px;background:var(--bg);border-radius:8px;overflow:hidden;margin:8px 0;cursor:pointer}
+.tl div{position:absolute;top:0;bottom:0}
+.tl .ph{width:2px;background:var(--tx);z-index:2}
+.sp{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--bd);flex-wrap:wrap}
+.sp:last-child{border-bottom:0}
+.dot{width:14px;height:14px;border-radius:50%;flex:none}
+.sp input{flex:1;min-width:120px}
+.sug{font-size:13px;border:1px dashed var(--ac);color:var(--ac);background:transparent;border-radius:8px;padding:4px 8px;cursor:pointer}
+.seg{display:flex;gap:10px;padding:7px 0;border-bottom:1px solid var(--bd);cursor:pointer;font-size:14px}
+.seg .tm{color:var(--mu);font-variant-numeric:tabular-nums;width:92px;flex:none}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#111;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;transition:opacity .3s;pointer-events:none;z-index:20;max-width:90vw}
+#toast.on{opacity:.92}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <h1>話者メモ</h1>
+  <nav>
+    <button data-tab="rec" class="on">録音</button>
+    <button data-tab="list">一覧</button>
+    <button data-tab="set">設定</button>
+  </nav>
+</header>
+<main>
+  <!-- 録音 -->
+  <section id="tab-rec">
+    <div class="card">
+      <label for="title">タイトル（あとからでも付けられます）</label>
+      <input type="text" id="title" placeholder="例：ゼミ 12/15">
+      <button id="recBtn">録音</button>
+      <div id="timer">00:00</div>
+      <div id="meter"><div></div></div>
+      <p class="mu" id="recNote">録音中は画面を消さないでください（スマホは画面が消えると録音が止まることがあります）。</p>
+    </div>
+    <div class="card">
+      <div class="row"><b style="flex:1">録音ファイルから追加</b>
+        <label class="btn" style="margin:0">ファイルを選ぶ<input type="file" id="fileIn" accept="audio/*,video/mp4,.m4a,.mp3,.wav,.webm,.ogg" class="hide"></label>
+      </div>
+      <p class="mu">ボイスメモなど、ほかで録った音声も解析できます。</p>
+    </div>
+    <div class="card" id="queueCard">
+      <b>送信待ち</b>
+      <div id="queue" class="mu">なし</div>
+    </div>
+  </section>
+
+  <!-- 一覧 -->
+  <section id="tab-list" class="hide">
+    <div class="card">
+      <div class="row"><b style="flex:1">録音一覧</b><button class="btn" id="reload">更新</button></div>
+      <div id="items" class="mu">読み込み中…</div>
+    </div>
+  </section>
+
+  <!-- 詳細 -->
+  <section id="tab-detail" class="hide">
+    <div class="row" style="margin-bottom:10px"><button class="btn" id="back">← 一覧</button><span style="flex:1"></span><button class="btn dan" id="del">削除</button></div>
+    <div class="card">
+      <label for="dTitle">タイトル</label>
+      <input type="text" id="dTitle">
+      <p class="mu" id="dInfo"></p>
+      <div class="tl" id="tl"></div>
+      <div class="row">
+        <button class="btn" id="loadAudio">全体の音声を読み込む</button>
+        <audio id="player" controls class="hide" style="width:100%"></audio>
+      </div>
+    </div>
+    <div class="card">
+      <b>話者と名前</b>
+      <p class="mu">▶で声を聞いて名前を入れ、保存してください。付けた名前の声は覚えて、次の録音から名前を提案します。</p>
+      <div id="speakers"></div>
+      <datalist id="names"></datalist>
+      <button class="btn pri" id="saveNames" style="margin-top:10px">名前を保存</button>
+    </div>
+    <div class="card">
+      <b>発言の流れ</b>
+      <div id="segs"></div>
+    </div>
+  </section>
+
+  <!-- 設定 -->
+  <section id="tab-set" class="hide">
+    <div class="card">
+      <label for="gasUrl">中継スクリプトのURL（…/exec）</label>
+      <input type="url" id="gasUrl" placeholder="https://script.google.com/macros/s/…/exec">
+      <label for="gasKey">合言葉</label>
+      <input type="password" id="gasKey">
+      <div class="row" style="margin-top:12px">
+        <button class="btn pri" id="saveSet">保存して接続を確認</button>
+        <span id="setMsg" class="mu"></span>
+      </div>
+      <p class="mu">設定はこの端末の中にだけ保存されます。スマホとPCでそれぞれ一度入れてください。</p>
+    </div>
+  </section>
+</main>
+<div id="toast"></div>
+<audio id="samplePlayer" class="hide"></audio>
+
+<script>
+const $ = s => document.querySelector(s);
+const COLORS = ['#2563eb','#dc2626','#16a34a','#d97706','#7c3aed','#0891b2','#db2777','#65a30d','#ea580c','#4b5563'];
+const colorOf = L => COLORS[(L.charCodeAt(0) - 65 + 100) % COLORS.length];
+const fmt = s => { s = Math.max(0, Math.floor(s)); const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60;
+  return (h ? h + ':' + String(m).padStart(2,'0') : String(m).padStart(2,'0')) + ':' + String(x).padStart(2,'0'); };
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(()=>t.classList.remove('on'), 2600); }
+
+// ---------- 設定 ----------
+const cfg = { get url(){return localStorage.getItem('sa_url')||''}, get key(){return localStorage.getItem('sa_key')||''} };
+async function api(action, data = {}) {
+  if (!cfg.url) throw new Error('設定で中継スクリプトのURLを入れてください');
+  const r = await fetch(cfg.url, { method:'POST', body: JSON.stringify({ action, key: cfg.key, ...data }) });
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.error || '失敗しました');
+  return j;
+}
+$('#gasUrl').value = cfg.url; $('#gasKey').value = cfg.key;
+$('#saveSet').onclick = async () => {
+  localStorage.setItem('sa_url', $('#gasUrl').value.trim());
+  localStorage.setItem('sa_key', $('#gasKey').value.trim());
+  $('#setMsg').textContent = '確認中…';
+  try { await api('ping'); $('#setMsg').textContent = 'つながりました'; flushQueue(); }
+  catch(e){ $('#setMsg').textContent = '失敗: ' + e.message; }
+};
+
+// ---------- タブ ----------
+function show(tab){
+  ['rec','list','detail','set'].forEach(t => $('#tab-'+t).classList.toggle('hide', t !== tab));
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab || (tab==='detail' && b.dataset.tab==='list')));
+  if (tab === 'list') loadList();
+}
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => show(b.dataset.tab));
+if (!cfg.url) show('set');
+
+// ---------- 送信待ち（IndexedDB） ----------
+const DB = new Promise((res, rej) => { const r = indexedDB.open('speaker-app', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('queue', { keyPath:'id' });
+  r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+async function qop(mode, fn){ const db = await DB; return new Promise((res, rej) => {
+  const tx = db.transaction('queue', mode); const req = fn(tx.objectStore('queue'));
+  tx.oncomplete = () => res(req && req.result); tx.onerror = () => rej(tx.error); }); }
+const qAll = () => qop('readonly', s => s.getAll());
+const qPut = v => qop('readwrite', s => s.put(v));
+const qDel = id => qop('readwrite', s => s.delete(id));
+
+function newId(){ const d = new Date(), p = n => String(n).padStart(2,'0');
+  return `${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}-${Math.random().toString(36).slice(2,6)}`; }
+function extOf(mime, name){
+  if (name && /\.([a-z0-9]{2,5})$/i.test(name)) return name.match(/\.([a-z0-9]{2,5})$/i)[1].toLowerCase();
+  if (/mp4|aac|m4a/.test(mime)) return 'm4a'; if (/ogg/.test(mime)) return 'ogg'; if (/mpeg/.test(mime)) return 'mp3'; if (/wav/.test(mime)) return 'wav';
+  return 'webm'; }
+const deviceName = () => /iPhone|Android|iPad/.test(navigator.userAgent) ? 'スマホ' : 'PC';
+
+async function enqueue(blob, title, name){
+  const item = { id:newId(), blob, title, mime: blob.type || 'audio/webm', ext: extOf(blob.type, name),
+                 recordedAt: new Date().toISOString(), device: deviceName() };
+  await qPut(item); renderQueue(); flushQueue();
+}
+function b64(blob){ return new Promise((res, rej) => { const r = new FileReader();
+  r.onload = () => res(String(r.result).split(',')[1]); r.onerror = () => rej(r.error); r.readAsDataURL(blob); }); }
+
+let flushing = false;
+async function flushQueue(){
+  if (flushing || !cfg.url) return; flushing = true;
+  try {
+    for (const it of await qAll()) {
+      const CH = 8 * 1024 * 1024, parts = Math.max(1, Math.ceil(it.blob.size / CH));
+      try {
+        for (let i = 0; i < parts; i++) {
+          setQueueMsg(it.id, `送信中 ${parts > 1 ? (i+1)+'/'+parts : ''}`);
+          await api('upload', { id: it.id, ext: it.ext, mime: it.mime, title: it.title, recordedAt: it.recordedAt,
+            device: it.device, part: i, parts, b64: await b64(it.blob.slice(i*CH, (i+1)*CH)) });
+        }
+        await qDel(it.id); toast('送信しました。PCで解析されます');
+      } catch(e){ setQueueMsg(it.id, '送信失敗: ' + e.message); }
+    }
+  } finally { flushing = false; renderQueue(); }
+}
+const queueMsg = {};
+function setQueueMsg(id, m){ queueMsg[id] = m; renderQueue(); }
+async function renderQueue(){
+  const all = await qAll();
+  $('#queue').innerHTML = all.length ? all.map(it => `<div class="item" style="cursor:default"><div class="t"><b>${esc(it.title || it.id)}</b>
+    <span class="mu">${(it.blob.size/1e6).toFixed(1)} MB　${esc(queueMsg[it.id] || '待機中')}</span></div>
+    <button class="btn" onclick="flushQueue()">再送</button></div>`).join('') : 'なし';
+}
+window.addEventListener('online', flushQueue);
+renderQueue(); flushQueue();
+
+// ---------- 録音 ----------
+let rec = null, chunks = [], t0 = 0, tick = null, stream = null, ac = null, wake = null;
+function pickMime(){ for (const m of ['audio/webm;codecs=opus','audio/mp4','audio/ogg;codecs=opus','audio/webm'])
+  if (window.MediaRecorder && MediaRecorder.isTypeSupported(m)) return m; return ''; }
+$('#recBtn').onclick = async () => {
+  if (rec && rec.state === 'recording') { rec.stop(); return; }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation:false, noiseSuppression:false, autoGainControl:true } });
+  } catch(e){ toast('マイクを使えません: ' + e.message); return; }
+  const mime = pickMime();
+  rec = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : {});
+  chunks = [];
+  rec.ondataavailable = e => e.data.size && chunks.push(e.data);
+  rec.onstop = async () => {
+    clearInterval(tick); stream.getTracks().forEach(t => t.stop()); ac && ac.close(); wake && wake.release().catch(()=>{});
+    $('#recBtn').classList.remove('on'); $('#recBtn').textContent = '録音'; $('#meter div').style.width = '0';
+    const blob = new Blob(chunks, { type: rec.mimeType || mime || 'audio/webm' });
+    const title = $('#title').value.trim(); $('#title').value = '';
+    await enqueue(blob, title);
+  };
+  rec.start(1000); t0 = Date.now();
+  $('#recBtn').classList.add('on'); $('#recBtn').textContent = '停止';
+  tick = setInterval(() => $('#timer').textContent = fmt((Date.now() - t0)/1000), 250);
+  try { wake = await navigator.wakeLock?.request('screen'); } catch(e){}
+  // 音量メーター
+  try { ac = new AudioContext(); const an = ac.createAnalyser(); an.fftSize = 512;
+    ac.createMediaStreamSource(stream).connect(an); const buf = new Float32Array(an.fftSize);
+    (function loop(){ if (!rec || rec.state !== 'recording') return; an.getFloatTimeDomainData(buf);
+      let s = 0; for (const v of buf) s += v*v; const db = 20*Math.log10(Math.sqrt(s/buf.length) + 1e-6);
+      $('#meter div').style.width = Math.max(0, Math.min(100, (db + 60) * 1.8)) + '%'; requestAnimationFrame(loop); })();
+  } catch(e){}
+};
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState === 'visible' && rec && rec.state === 'recording' && !wake) {
+    try { wake = await navigator.wakeLock?.request('screen'); } catch(e){} }
+});
+$('#fileIn').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  if (f.size > 50e6) { toast('大きすぎます。Googleドライブの SpeakerApp/inbox に直接入れてください'); return; }
+  await enqueue(f, $('#title').value.trim() || f.name.replace(/\.[^.]+$/, ''), f.name);
+  $('#title').value = ''; e.target.value = '';
+};
+
+// ---------- 一覧 ----------
+const ST = { waiting:'解析待ち', processing:'解析中', done:'完了', error:'エラー' };
+let listTimer = null;
+async function loadList(){
+  clearTimeout(listTimer);
+  try {
+    const { items } = await api('list');
+    $('#items').innerHTML = items.length ? items.map(it => {
+      const d = it.recordedAt ? new Date(it.recordedAt) : new Date(it.created);
+      return `<div class="item" data-id="${esc(it.id)}"><div class="t"><b>${esc(it.title || '（タイトルなし）')}</b>
+        <span class="mu">${d.toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}
+        ${it.duration ? '・' + fmt(it.duration) : ''}${it.nSpeakers ? '・' + it.nSpeakers + '人' : ''}${it.device ? '・' + esc(it.device) : ''}</span></div>
+        <span class="chip ${esc(it.status)}">${ST[it.status] || esc(it.status)}</span></div>`; }).join('') : '<p>まだ録音がありません</p>';
+    document.querySelectorAll('#items .item').forEach(el => el.onclick = () => openDetail(el.dataset.id));
+    if (items.some(i => i.status === 'waiting' || i.status === 'processing') && !$('#tab-list').classList.contains('hide'))
+      listTimer = setTimeout(loadList, 15000);
+  } catch(e){ $('#items').textContent = e.message; }
+}
+$('#reload').onclick = loadList;
+
+// ---------- 詳細 ----------
+let cur = null;
+async function openDetail(id){
+  show('detail'); $('#speakers').innerHTML = '読み込み中…'; $('#segs').innerHTML = ''; $('#tl').innerHTML = '';
+  const p = $('#player'); p.pause(); p.removeAttribute('src'); p.classList.add('hide'); $('#loadAudio').classList.remove('hide');
+  try {
+    const [g, n] = await Promise.all([api('get', { id }), api('names').catch(() => ({ names: [] }))]);
+    cur = { id, ...g };
+    $('#names').innerHTML = n.names.map(x => `<option value="${esc(x)}">`).join('');
+    renderDetail();
+  } catch(e){ $('#speakers').textContent = e.message; }
+}
+const nameOf = L => (cur.labels && cur.labels[L]) || L + 'さん';
+function renderDetail(){
+  const r = cur.result, m = cur.meta || {};
+  $('#dTitle').value = m.title || (r && r.title) || '';
+  if (!r || r.status !== 'done') {
+    $('#dInfo').textContent = r && r.status === 'error' ? 'エラー: ' + r.error : (r && r.status === 'processing' ? 'PCで解析中です' : 'PCでの解析待ちです（PCが起動していると進みます）');
+    $('#speakers').innerHTML = ''; return;
+  }
+  const sp = Object.keys(r.speakers);
+  $('#dInfo').textContent = `${fmt(r.duration)}・${sp.length}人` + (m.recordedAt ? '・' + new Date(m.recordedAt).toLocaleString('ja-JP') : '');
+  $('#tl').innerHTML = r.segments.map(s => `<div style="left:${s.s/r.duration*100}%;width:${Math.max(.15,(s.e-s.s)/r.duration*100)}%;background:${colorOf(s.sp)}"></div>`).join('') + '<div class="ph" id="ph" style="left:0"></div>';
+  $('#speakers').innerHTML = sp.map(L => {
+    const sg = r.suggestions && r.suggestions[L], has = cur.labels && cur.labels[L];
+    return `<div class="sp"><span class="dot" style="background:${colorOf(L)}"></span><b style="width:22px">${L}</b>
+      <button class="btn" data-play="${L}">▶</button>
+      <input type="text" list="names" data-name="${L}" value="${esc(has || '')}" placeholder="${esc(sg ? sg.name : L + 'さん')}">
+      <span class="mu">${fmt(r.speakers[L].total)}</span>
+      ${sg && !has ? `<button class="sug" data-acc="${L}" data-v="${esc(sg.name)}">${esc(sg.name)}さんかも（${Math.round(sg.score*100)}%）</button>` : ''}</div>`; }).join('');
+  document.querySelectorAll('[data-play]').forEach(b => b.onclick = () => playSample(b.dataset.play, b));
+  document.querySelectorAll('[data-acc]').forEach(b => b.onclick = () => { $(`[data-name="${b.dataset.acc}"]`).value = b.dataset.v; b.remove(); });
+  // 連続する同じ話者をまとめて表示
+  const merged = [];
+  for (const s of r.segments) { const l = merged[merged.length-1];
+    if (l && l.sp === s.sp && s.s - l.e < 1.0) l.e = s.e; else merged.push({ ...s }); }
+  $('#segs').innerHTML = merged.map(s => `<div class="seg" data-t="${s.s}"><span class="tm">${fmt(s.s)}–${fmt(s.e)}</span>
+    <span class="dot" style="background:${colorOf(s.sp)};margin-top:3px"></span><span>${esc(nameOf(s.sp))}</span></div>`).join('');
+  document.querySelectorAll('.seg').forEach(el => el.onclick = () => seek(+el.dataset.t));
+  $('#tl').onclick = e => { const b = e.currentTarget.getBoundingClientRect(); seek((e.clientX - b.left) / b.width * r.duration); };
+}
+const sampleCache = {};
+async function playSample(L, btn){
+  const sp = $('#samplePlayer'); const k = cur.id + L;
+  try { if (!sampleCache[k]) { btn.textContent = '…'; const j = await api('sample', { id: cur.id, speaker: L });
+      sampleCache[k] = URL.createObjectURL(await (await fetch('data:' + j.mime + ';base64,' + j.b64)).blob()); }
+    sp.src = sampleCache[k]; await sp.play(); } catch(e){ toast(e.message); } finally { btn.textContent = '▶'; }
+}
+$('#loadAudio').onclick = async () => {
+  const b = $('#loadAudio'); b.disabled = true; b.textContent = '読み込み中…';
+  try { const j = await api('audio', { id: cur.id });
+    const p = $('#player'); p.src = URL.createObjectURL(await (await fetch('data:' + j.mime + ';base64,' + j.b64)).blob());
+    p.classList.remove('hide'); b.classList.add('hide');
+    p.ontimeupdate = () => { const ph = $('#ph'); if (ph && cur.result) ph.style.left = (p.currentTime / cur.result.duration * 100) + '%'; };
+  } catch(e){ toast(e.message); } finally { b.disabled = false; b.textContent = '全体の音声を読み込む'; }
+};
+function seek(t){ const p = $('#player'); if (!p.src) { toast('先に「全体の音声を読み込む」を押してください'); return; } p.currentTime = t; p.play(); }
+$('#saveNames').onclick = async () => {
+  const labels = {}; document.querySelectorAll('[data-name]').forEach(i => { if (i.value.trim()) labels[i.dataset.name] = i.value.trim(); });
+  try { await api('label', { id: cur.id, labels, title: $('#dTitle').value.trim() }); cur.labels = labels;
+    cur.meta = { ...(cur.meta || {}), title: $('#dTitle').value.trim() }; renderDetail(); toast('保存しました'); }
+  catch(e){ toast(e.message); }
+};
+$('#back').onclick = () => show('list');
+$('#del').onclick = async () => { if (!confirm('この録音と解析結果を削除しますか？（ドライブのゴミ箱に移ります）')) return;
+  try { await api('delete', { id: cur.id }); toast('削除しました'); show('list'); } catch(e){ toast(e.message); } };
+</script>
+</body>
+</html>
