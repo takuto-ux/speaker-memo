@@ -5,8 +5,11 @@
 
 リポジトリは非公開のまま使います。ページは2か所から開けます。
 
-- **スマホ:** Apps Script のウェブアプリ（自分のGoogleアカウントだけが開ける）
+- **スマホ:** Apps Script のウェブアプリ
 - **PC:** 解析プログラムが出す http://localhost:8765
+
+どちらも家計簿・スケジュールと同じくパスワードで開きます（端末ごとに一度入れれば覚えます）。
+パスワードはコードには書かず、Apps Script は「スクリプト プロパティ」、PCは `config.json` に入れます。
 
 ```
 スマホ ─ Apps Script（gas/Code.gs + index.html）─┐
@@ -22,8 +25,11 @@ PCのページはそのまま録音できます。
 1. https://script.google.com で新しいプロジェクトを作り、`Code.gs` に `gas/Code.gs` の中身を貼る
 2. ファイルの「＋」→ HTML で `index` という名前のファイルを作り、`index.html` の中身を貼る
 3. 関数 `setup` を選んで実行 → 権限を許可（マイドライブに SpeakerApp フォルダができる）
-4. デプロイ → 新しいデプロイ → 種類「ウェブアプリ」、実行ユーザー「自分」、アクセスできるユーザー「自分のみ」
-5. 出てきた `…/exec` のURLをスマホで開き、ホーム画面に追加
+4. プロジェクトの設定（歯車）→ スクリプト プロパティを追加 → プロパティ `APP_PASSWORD`、値にパスワード → 保存
+5. デプロイ → 新しいデプロイ → 種類「ウェブアプリ」、実行ユーザー「自分」、アクセスできるユーザーを選ぶ
+   - 「全員」: パスワードだけで守る形（家計簿・スケジュールと同じ）。Chromeに複数アカウントでログインしていても開ける
+   - 「自分のみ」: さらにGoogleログインも必要。ただし複数アカウントでログインしたブラウザでは開けないことがある
+6. 出てきた `…/exec` のURLをスマホで開き、ホーム画面に追加
    （index.html を直したら、Apps Script の index も貼り直して「デプロイを管理」→ 新バージョン）
 
 ## 2. PC（解析とPCでの録音）
@@ -35,7 +41,7 @@ PCのページはそのまま録音できます。
    - アカウントを作る
    - https://huggingface.co/pyannote/speaker-diarization-community-1 で利用条件に同意
    - Settings → Access Tokens で Read トークンを作る
-5. `config.example.json` を `config.json` にコピーし、`drive_root` と `hf_token` を書く
+5. `config.example.json` を `config.json` にコピーし、`drive_root`、`hf_token`、`password`（Apps Script と同じパスワード）を書く
 6. `python worker.py` を起動したままにする（20秒ごとに新しい録音を探して解析）
 7. PCで録音するときは http://localhost:8765 を開く
 
@@ -45,6 +51,11 @@ PCのページはそのまま録音できます。
 - 名前を付けた声は覚え、次の録音から「〇〇さんかも」と提案します
 
 ## 設定項目（pc/config.json）
+- `password` PCのページを開くパスワード（空だと開けません）
 - `threshold` 声の一致とみなす似ている度合い（0〜1、既定 0.55）。誤提案が多ければ上げる
 - `sample_seconds` 名前付け用の試聴サンプルの長さ（秒）
 - `port` PCのページの番号（既定 8765）
+
+## 別の場所（GitHub Pages など）にページを置くとき
+`index.html` の `API_URL` に Apps Script の `…/exec` のURLを入れ、Apps Script のアクセスを「全員」にしてデプロイします。
+ページは `doPost` 経由で同じパスワード付きで動きます。

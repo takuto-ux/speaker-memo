@@ -52,12 +52,22 @@ label{display:block;font-size:13px;color:var(--mu);margin:10px 0 4px}
 </style>
 </head>
 <body>
+<section id="login" class="hide">
+  <div class="card" style="max-width:360px;margin:18vh auto 0">
+    <div style="font-weight:700">話者メモ</div>
+    <div class="mu" style="margin:4px 0 10px">パスワードを入力してください</div>
+    <input id="pw" type="password" placeholder="パスワード" autocomplete="current-password">
+    <div id="loginErr" style="color:var(--rd);font-size:13px;min-height:18px;margin:6px 0"></div>
+    <button id="loginBtn" class="btn pri" style="width:100%">開く</button>
+  </div>
+</section>
 <header>
   <h1>話者メモ</h1>
   <nav>
     <button data-tab="rec" class="on">録音</button>
     <button data-tab="list">一覧</button>
   </nav>
+  <button class="btn" id="logoutBtn" style="margin-left:auto" title="この端末からログアウト">ログアウト</button>
 </header>
 <main>
   <!-- 録音 -->
@@ -136,20 +146,48 @@ function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add
 
 // ---------- 通信 ----------
 // Apps Script から開いたとき: google.script.run / PCの解析プログラムから開いたとき: /api
+// GitHub Pages など別の場所に置くときは、Apps Script の /exec のURLをここに入れる
+const API_URL = '';
 const MODE = (window.google && google.script && google.script.run) ? 'gas'
-  : (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'local' : 'none');
+  : (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'local' : (API_URL ? 'remote' : 'none'));
 async function api(action, data = {}) {
   let j;
-  if (MODE === 'gas') {
-    j = await new Promise((res, rej) => google.script.run.withSuccessHandler(res)
-      .withFailureHandler(e => rej(new Error((e && e.message) || String(e)))).rpc(action, data));
-  } else if (MODE === 'local') {
-    const r = await fetch('/api', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ action, ...data }) });
-    j = await r.json();
-  } else throw new Error('このページは Apps Script のURLか、PCの解析プログラムのページ（http://localhost:8765）から開いてください');
-  if (!j || !j.ok) throw new Error((j && j.error) || '失敗しました');
+  const body = { ...data, action, pass: localStorage.getItem('sm_pass') || '' };
+  try {
+    if (MODE === 'gas') {
+      j = await new Promise((res, rej) => google.script.run.withSuccessHandler(res)
+        .withFailureHandler(e => rej(new Error((e && e.message) || String(e)))).rpc(action, body));
+    } else if (MODE === 'local' || MODE === 'remote') {
+      const r = await fetch(MODE === 'local' ? '/api' : API_URL, { method:'POST',
+        headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify(body) });
+      j = await r.json();
+    } else throw new Error('このページは Apps Script のURLか、PCの解析プログラムのページ（http://localhost:8765）から開いてください');
+  } catch (e) {
+    if (e instanceof TypeError) throw new Error('通信できませんでした。電波を確かめて、もう一度お試しください');
+    throw e;
+  }
+  if (!j || !j.ok) {
+    const msg = (j && j.error) || '失敗しました';
+    if (String(msg).includes('パスワード')) logout(msg);
+    throw new Error(msg);
+  }
   return j;
 }
+// ---------- パスワード（家計簿・スケジュールと同じ形） ----------
+function showLogin(msg){ $('#login').classList.remove('hide'); $('header').classList.add('hide'); $('main').classList.add('hide');
+  $('#loginErr').textContent = msg || ''; setTimeout(() => $('#pw').focus(), 50); }
+function showApp(){ $('#login').classList.add('hide'); $('header').classList.remove('hide'); $('main').classList.remove('hide'); }
+function logout(msg){ localStorage.removeItem('sm_pass'); showLogin(msg); }
+async function doLogin(){
+  const pw = $('#pw').value; if (!pw) return;
+  $('#loginErr').textContent = ''; $('#loginBtn').disabled = true;
+  localStorage.setItem('sm_pass', pw);
+  try { await api('ping'); $('#pw').value = ''; showApp(); renderQueue(); flushQueue(); }
+  catch (e) { localStorage.removeItem('sm_pass'); showLogin(e.message); }
+  finally { $('#loginBtn').disabled = false; }
+}
+$('#loginBtn').onclick = doLogin;
+$('#pw').onkeydown = e => { if (e.key === 'Enter') doLogin(); };
 if (MODE === 'gas') { ['#recBtn','#timer','#meter','#recNote'].forEach(q => $(q).classList.add('hide')); $('#gasRec').classList.remove('hide'); }
 
 // ---------- タブ ----------
@@ -182,7 +220,7 @@ const deviceName = () => /iPhone|Android|iPad/.test(navigator.userAgent) ? 'ス�
 async function enqueue(blob, title, name){
   const item = { id:newId(), blob, title, mime: blob.type || 'audio/webm', ext: extOf(blob.type, name),
                  recordedAt: new Date().toISOString(), device: deviceName() };
-  await qPut(item); renderQueue(); flushQueue();
+  await qPut(item); if (localStorage.getItem('sm_pass')) { showApp(); renderQueue(); flushQueue(); } else showLogin();
 }
 function b64(blob){ return new Promise((res, rej) => { const r = new FileReader();
   r.onload = () => res(String(r.result).split(',')[1]); r.onerror = () => rej(r.error); r.readAsDataURL(blob); }); }
@@ -343,6 +381,7 @@ $('#saveNames').onclick = async () => {
   catch(e){ toast(e.message); }
 };
 $('#back').onclick = () => show('list');
+$('#logoutBtn').onclick = () => { if (confirm('この端末のパスワードを消して、ログアウトしますか？')) logout(); };
 $('#del').onclick = async () => { if (!confirm('この録音と解析結果を削除しますか？（ドライブのゴミ箱に移ります）')) return;
   try { await api('delete', { id: cur.id }); toast('削除しました'); show('list'); } catch(e){ toast(e.message); } };
 </script>

@@ -11,6 +11,7 @@ PC で録音するときは http://localhost:8765 を開く（このプログラ
 """
 import argparse
 import base64
+import hmac
 import json
 import re
 import shutil
@@ -275,7 +276,20 @@ def _b64file(p):
     return {"ok": True, "mime": mime, "b64": base64.b64encode(p.read_bytes()).decode()}
 
 
+def check_pass(cfg, req):
+    want = str(cfg.get("password") or "")
+    if not want:
+        return "パスワードが未設定です（config.json の password を入れてください）"
+    if not hmac.compare_digest(str(req.get("pass") or "").encode(), want.encode()):
+        time.sleep(0.8)
+        return "パスワードが違います"
+    return None
+
+
 def api(cfg, req):
+    err = check_pass(cfg, req)
+    if err:
+        return {"ok": False, "error": err}
     root, a = cfg["root"], req.get("action")
     if a == "ping":
         return {"ok": True}

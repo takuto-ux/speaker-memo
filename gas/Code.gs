@@ -47,10 +47,21 @@ function doGet() {
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
 }
 
+/**
+ * パスワード: 家計簿・スケジュールと同じく、ページから毎回送られる pass を確かめる。
+ * 値はコードに書かず、プロジェクトの設定 → スクリプト プロパティ の APP_PASSWORD に入れる。
+ */
+function checkPass_(req) {
+  const want = PropertiesService.getScriptProperties().getProperty('APP_PASSWORD');
+  if (!want) throw new Error('パスワードが未設定です（スクリプト プロパティ APP_PASSWORD を入れてください）');
+  if (String(req.pass || '') !== want) { Utilities.sleep(800); throw new Error('パスワードが違います'); }
+}
+
 /** ページから google.script.run.rpc(action, data) で呼ぶ */
 function rpc(action, req) {
   req = req || {};
   try {
+    checkPass_(req);
     switch (action) {
       case 'ping': return { ok: true };
       case 'upload': return upload_(req);
@@ -64,8 +75,20 @@ function rpc(action, req) {
     }
     return { ok: false, error: 'unknown action' };
   } catch (err) {
-    return { ok: false, error: String(err) };
+    return { ok: false, error: (err && err.message) || String(err) };
   }
+}
+
+/** GitHub Pages など別の場所に置いたページからは POST で呼ぶ（アクセスを「全員」にしたとき用） */
+function doPost(e) {
+  let res;
+  try {
+    const req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    res = rpc(req.action, req);
+  } catch (err) {
+    res = { ok: false, error: String(err) };
+  }
+  return ContentService.createTextOutput(JSON.stringify(res)).setMimeType(ContentService.MimeType.JSON);
 }
 
 function upload_(req) {

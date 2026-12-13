@@ -1,6 +1,7 @@
 {
   "drive_root": "G:/マイドライブ/SpeakerApp",
   "hf_token": "",
+  "password": "",
   "threshold": 0.55,
   "poll_seconds": 20,
   "sample_seconds": 8,
