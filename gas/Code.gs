@@ -1,22 +1,15 @@
 /**
  * 話者分離アプリ 中継スクリプト（Google Apps Script）
- * スマホ/PCのWebアプリ ⇔ Googleドライブの SpeakerApp フォルダ をつなぐ。
- * 初回だけ setup() を実行し、表示された合言葉をWebアプリの設定に入れる。
+ * 録音ページを配信し、Googleドライブの SpeakerApp フォルダとやり取りする。
+ * 初回だけ setup() を実行してフォルダを作り、ウェブアプリとして「自分のみ」でデプロイする。
  */
 const ROOT_NAME = 'SpeakerApp';
 const SUBS = ['inbox', 'meta', 'results', 'labels', 'samples'];
 
 function setup() {
-  const props = PropertiesService.getScriptProperties();
-  let key = props.getProperty('KEY');
-  if (!key) {
-    key = Utilities.getUuid().replace(/-/g, '').slice(0, 20);
-    props.setProperty('KEY', key);
-  }
   const root = root_();
   SUBS.forEach(s => sub_(s));
   Logger.log('フォルダ: ' + root.getUrl());
-  Logger.log('合言葉: ' + key);
 }
 
 function root_() {
@@ -42,37 +35,36 @@ function writeJson_(folder, name, obj) {
   const f = file_(folder, name);
   if (f) f.setContent(s); else folder.createFile(name, s, 'application/json');
 }
-function out_(obj) {
-  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
-}
 function safeId_(id) {
   if (!/^[\w.-]{1,80}$/.test(id || '')) throw new Error('bad id');
   return id;
 }
 
 function doGet() {
-  return out_({ ok: true, app: 'speaker-app' });
+  return HtmlService.createHtmlOutputFromFile('index')
+    .setTitle('話者メモ')
+    .addMetaTag('viewport', 'width=device-width,initial-scale=1')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
 }
 
-function doPost(e) {
+/** ページから google.script.run.rpc(action, data) で呼ぶ */
+function rpc(action, req) {
+  req = req || {};
   try {
-    const req = JSON.parse(e.postData.contents);
-    const key = PropertiesService.getScriptProperties().getProperty('KEY');
-    if (!key || req.key !== key) return out_({ ok: false, error: '合言葉が違います' });
-    switch (req.action) {
-      case 'ping': return out_({ ok: true });
-      case 'upload': return out_(upload_(req));
-      case 'list': return out_(list_());
-      case 'get': return out_(get_(req));
-      case 'label': return out_(label_(req));
-      case 'sample': return out_(blob_(sub_('samples'), safeId_(req.id) + '_' + String(req.speaker).replace(/\W/g, '') + '.wav'));
-      case 'audio': return out_(audio_(req));
-      case 'names': return out_({ ok: true, names: (readJson_(root_(), 'voices_index.json', {}).names) || [] });
-      case 'delete': return out_(delete_(req));
+    switch (action) {
+      case 'ping': return { ok: true };
+      case 'upload': return upload_(req);
+      case 'list': return list_();
+      case 'get': return get_(req);
+      case 'label': return label_(req);
+      case 'sample': return blob_(sub_('samples'), safeId_(req.id) + '_' + String(req.speaker).replace(/\W/g, '') + '.wav');
+      case 'audio': return audio_(req);
+      case 'names': return { ok: true, names: (readJson_(root_(), 'voices_index.json', {}).names) || [] };
+      case 'delete': return delete_(req);
     }
-    return out_({ ok: false, error: 'unknown action' });
+    return { ok: false, error: 'unknown action' };
   } catch (err) {
-    return out_({ ok: false, error: String(err) });
+    return { ok: false, error: String(err) };
   }
 }
 

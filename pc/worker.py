@@ -4,11 +4,18 @@ Googleドライブ（パソコン版）で同期している SpeakerApp フォ�
 inbox/ に入った録音を pyannote で話者分離して results/ に書き出す。
 labels/ に付けた名前から声を覚え（voices.json）、次の録音で名前を提案する。
 
+PC で録音するときは http://localhost:8765 を開く（このプログラムがページを配信する）。
+
 使い方:  python worker.py            （常駐して見張る）
          python worker.py --once     （1回だけ処理して終わる）
 """
 import argparse
+import base64
 import json
+import re
+import shutil
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import math
 import os
 import subprocess
@@ -34,6 +41,7 @@ def load_config():
     cfg.setdefault("threshold", 0.55)
     cfg.setdefault("poll_seconds", 20)
     cfg.setdefault("sample_seconds", 8)
+    cfg.setdefault("port", 8765)
     cfg["hf_token"] = cfg.get("hf_token") or os.environ.get("HF_TOKEN", "")
     root = Path(cfg["drive_root"])
     for sub in ("inbox", "meta", "results", "labels", "samples"):
@@ -247,6 +255,132 @@ def pending(root):
     return out
 
 
+
+# ---------- PC用のページとAPI（localhost のみ） ----------
+ID_RE = re.compile(r"^[\w.-]{1,80}$")
+
+
+def _sid(x):
+    if not ID_RE.match(str(x or "")):
+        raise ValueError("bad id")
+    return str(x)
+
+
+def _b64file(p):
+    p = Path(p)
+    if not p.exists():
+        return {"ok": False, "error": "ファイルがありません"}
+    mime = {".wav": "audio/wav", ".m4a": "audio/mp4", ".mp4": "audio/mp4", ".mp3": "audio/mpeg",
+            ".ogg": "audio/ogg", ".webm": "audio/webm"}.get(p.suffix.lower(), "application/octet-stream")
+    return {"ok": True, "mime": mime, "b64": base64.b64encode(p.read_bytes()).decode()}
+
+
+def api(cfg, req):
+    root, a = cfg["root"], req.get("action")
+    if a == "ping":
+        return {"ok": True}
+    if a == "upload":
+        rid = _sid(req.get("id"))
+        ext = re.sub(r"\W", "", str(req.get("ext") or "webm"))[:5]
+        tmpdir = HERE / ".uploads"
+        tmpdir.mkdir(exist_ok=True)
+        part, parts = int(req.get("part", 0)), int(req.get("parts", 1))
+        tmp = tmpdir / f"{rid}.{ext}"
+        with open(tmp, "wb" if part == 0 else "ab") as f:
+            f.write(base64.b64decode(req["b64"]))
+        if part < parts - 1:
+            return {"ok": True, "part": part}
+        write_json(root / "meta" / f"{rid}.json", {"id": rid, "title": req.get("title", ""),
+                   "recordedAt": req.get("recordedAt", ""), "device": req.get("device", ""), "ext": ext})
+        shutil.move(str(tmp), root / "inbox" / f"{rid}.{ext}")
+        return {"ok": True, "id": rid}
+    if a == "list":
+        items = {}
+        for p in (root / "inbox").iterdir():
+            if p.suffix.lower() in AUDIO_EXT and not p.name.startswith("."):
+                st = p.stat()
+                items[p.stem] = {"id": p.stem, "file": p.name, "size": st.st_size,
+                                 "created": int(st.st_mtime * 1000), "status": "waiting"}
+        for rid, it in items.items():
+            it.update(read_json(root / "meta" / f"{rid}.json", {}) or {})
+            r = read_json(root / "results" / f"{rid}.json")
+            if r:
+                it.update(status=r.get("status"), duration=r.get("duration"), error=r.get("error"),
+                          nSpeakers=len(r["speakers"]) if r.get("speakers") else None)
+        return {"ok": True, "items": sorted(items.values(), key=lambda x: -x.get("created", 0))}
+    if a == "get":
+        rid = _sid(req.get("id"))
+        r = read_json(root / "results" / f"{rid}.json")
+        if r and r.get("speakers"):
+            for v in r["speakers"].values():
+                v.pop("embedding", None)
+        return {"ok": True, "result": r, "labels": read_json(root / "labels" / f"{rid}.json", {}),
+                "meta": read_json(root / "meta" / f"{rid}.json", {})}
+    if a == "label":
+        rid = _sid(req.get("id"))
+        labels = {re.sub(r"\W", "", k): str(v).strip()[:40] for k, v in (req.get("labels") or {}).items() if str(v).strip()}
+        write_json(root / "labels" / f"{rid}.json", labels)
+        if isinstance(req.get("title"), str):
+            mp = root / "meta" / f"{rid}.json"
+            meta = read_json(mp, {"id": rid}) or {"id": rid}
+            meta["title"] = req["title"][:100]
+            write_json(mp, meta)
+        return {"ok": True}
+    if a == "sample":
+        return _b64file(root / "samples" / f"{_sid(req.get('id'))}_{re.sub(chr(92) + 'W', '', str(req.get('speaker')))}.wav")
+    if a == "audio":
+        rid = _sid(req.get("id"))
+        for p in (root / "inbox").glob(f"{rid}.*"):
+            return _b64file(p)
+        return {"ok": False, "error": "音声がありません"}
+    if a == "names":
+        return {"ok": True, "names": (read_json(root / "voices_index.json", {}) or {}).get("names", [])}
+    if a == "delete":
+        rid = _sid(req.get("id"))
+        for sub in ("inbox", "meta", "results", "labels", "samples"):
+            for p in (root / sub).iterdir():
+                if p.name.startswith(rid + ".") or p.name.startswith(rid + "_"):
+                    p.unlink()
+        return {"ok": True}
+    return {"ok": False, "error": "unknown action"}
+
+
+def start_server(cfg):
+    page = HERE.parent / "index.html"
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _send(self, code, body, ctype):
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            if self.path in ("/", "/index.html"):
+                self._send(200, page.read_bytes(), "text/html; charset=utf-8")
+            else:
+                self._send(404, b"not found", "text/plain")
+
+        def do_POST(self):
+            if self.path != "/api":
+                return self._send(404, b"not found", "text/plain")
+            try:
+                req = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                res = api(cfg, req)
+            except Exception as ex:
+                res = {"ok": False, "error": str(ex)}
+            self._send(200, json.dumps(res, ensure_ascii=False).encode(), "application/json")
+
+    srv = ThreadingHTTPServer(("127.0.0.1", cfg["port"]), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    print(f"PCで録音するページ: http://localhost:{cfg['port']}")
+    return srv
+
+
 def labels_stamp(root):
     return max([p.stat().st_mtime for p in (root / "labels").glob("*.json")] + [0])
 
@@ -258,6 +392,8 @@ def main():
     cfg = load_config()
     root = cfg["root"]
     print(f"見張るフォルダ: {root}")
+    if not args.once:
+        start_server(cfg)
     last_labels = -1
     while True:
         st = labels_stamp(root)

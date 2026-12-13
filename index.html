@@ -57,7 +57,6 @@ label{display:block;font-size:13px;color:var(--mu);margin:10px 0 4px}
   <nav>
     <button data-tab="rec" class="on">録音</button>
     <button data-tab="list">一覧</button>
-    <button data-tab="set">設定</button>
   </nav>
 </header>
 <main>
@@ -70,6 +69,11 @@ label{display:block;font-size:13px;color:var(--mu);margin:10px 0 4px}
       <div id="timer">00:00</div>
       <div id="meter"><div></div></div>
       <p class="mu" id="recNote">録音中は画面を消さないでください（スマホは画面が消えると録音が止まることがあります）。</p>
+      <div id="gasRec" class="hide">
+        <p>このページでは直接録音できないので、スマホの録音アプリで録って追加します。</p>
+        <label class="btn pri" style="display:inline-block;margin:6px 0">録音アプリで録る / ファイルを選ぶ<input type="file" id="capIn" accept="audio/*" capture class="hide"></label>
+        <p class="mu">Androidは録音アプリが開きます。iPhoneはボイスメモで録って「ファイルに保存」し、ここで選んでください。PCで録音するときは、PCの解析プログラムが表示するページ（http://localhost:8765）を開いてください。</p>
+      </div>
     </div>
     <div class="card">
       <div class="row"><b style="flex:1">録音ファイルから追加</b>
@@ -117,20 +121,6 @@ label{display:block;font-size:13px;color:var(--mu);margin:10px 0 4px}
     </div>
   </section>
 
-  <!-- 設定 -->
-  <section id="tab-set" class="hide">
-    <div class="card">
-      <label for="gasUrl">中継スクリプトのURL（…/exec）</label>
-      <input type="url" id="gasUrl" placeholder="https://script.google.com/macros/s/…/exec">
-      <label for="gasKey">合言葉</label>
-      <input type="password" id="gasKey">
-      <div class="row" style="margin-top:12px">
-        <button class="btn pri" id="saveSet">保存して接続を確認</button>
-        <span id="setMsg" class="mu"></span>
-      </div>
-      <p class="mu">設定はこの端末の中にだけ保存されます。スマホとPCでそれぞれ一度入れてください。</p>
-    </div>
-  </section>
 </main>
 <div id="toast"></div>
 <audio id="samplePlayer" class="hide"></audio>
@@ -144,32 +134,31 @@ const fmt = s => { s = Math.max(0, Math.floor(s)); const h = Math.floor(s/3600),
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(()=>t.classList.remove('on'), 2600); }
 
-// ---------- 設定 ----------
-const cfg = { get url(){return localStorage.getItem('sa_url')||''}, get key(){return localStorage.getItem('sa_key')||''} };
+// ---------- 通信 ----------
+// Apps Script から開いたとき: google.script.run / PCの解析プログラムから開いたとき: /api
+const MODE = (window.google && google.script && google.script.run) ? 'gas'
+  : (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'local' : 'none');
 async function api(action, data = {}) {
-  if (!cfg.url) throw new Error('設定で中継スクリプトのURLを入れてください');
-  const r = await fetch(cfg.url, { method:'POST', body: JSON.stringify({ action, key: cfg.key, ...data }) });
-  const j = await r.json();
-  if (!j.ok) throw new Error(j.error || '失敗しました');
+  let j;
+  if (MODE === 'gas') {
+    j = await new Promise((res, rej) => google.script.run.withSuccessHandler(res)
+      .withFailureHandler(e => rej(new Error((e && e.message) || String(e)))).rpc(action, data));
+  } else if (MODE === 'local') {
+    const r = await fetch('/api', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ action, ...data }) });
+    j = await r.json();
+  } else throw new Error('このページは Apps Script のURLか、PCの解析プログラムのページ（http://localhost:8765）から開いてください');
+  if (!j || !j.ok) throw new Error((j && j.error) || '失敗しました');
   return j;
 }
-$('#gasUrl').value = cfg.url; $('#gasKey').value = cfg.key;
-$('#saveSet').onclick = async () => {
-  localStorage.setItem('sa_url', $('#gasUrl').value.trim());
-  localStorage.setItem('sa_key', $('#gasKey').value.trim());
-  $('#setMsg').textContent = '確認中…';
-  try { await api('ping'); $('#setMsg').textContent = 'つながりました'; flushQueue(); }
-  catch(e){ $('#setMsg').textContent = '失敗: ' + e.message; }
-};
+if (MODE === 'gas') { ['#recBtn','#timer','#meter','#recNote'].forEach(q => $(q).classList.add('hide')); $('#gasRec').classList.remove('hide'); }
 
 // ---------- タブ ----------
 function show(tab){
-  ['rec','list','detail','set'].forEach(t => $('#tab-'+t).classList.toggle('hide', t !== tab));
+  ['rec','list','detail'].forEach(t => $('#tab-'+t).classList.toggle('hide', t !== tab));
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab || (tab==='detail' && b.dataset.tab==='list')));
   if (tab === 'list') loadList();
 }
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => show(b.dataset.tab));
-if (!cfg.url) show('set');
 
 // ---------- 送信待ち（IndexedDB） ----------
 const DB = new Promise((res, rej) => { const r = indexedDB.open('speaker-app', 1);
@@ -200,17 +189,17 @@ function b64(blob){ return new Promise((res, rej) => { const r = new FileReader(
 
 let flushing = false;
 async function flushQueue(){
-  if (flushing || !cfg.url) return; flushing = true;
+  if (flushing || MODE === 'none') return; flushing = true;
   try {
     for (const it of await qAll()) {
-      const CH = 8 * 1024 * 1024, parts = Math.max(1, Math.ceil(it.blob.size / CH));
+      const CH = 4 * 1024 * 1024, parts = Math.max(1, Math.ceil(it.blob.size / CH));
       try {
         for (let i = 0; i < parts; i++) {
           setQueueMsg(it.id, `送信中 ${parts > 1 ? (i+1)+'/'+parts : ''}`);
           await api('upload', { id: it.id, ext: it.ext, mime: it.mime, title: it.title, recordedAt: it.recordedAt,
             device: it.device, part: i, parts, b64: await b64(it.blob.slice(i*CH, (i+1)*CH)) });
         }
-        await qDel(it.id); toast('送信しました。PCで解析されます');
+        await qDel(it.id); toast(MODE === 'local' ? '保存しました。解析を始めます' : '送信しました。PCで解析されます');
       } catch(e){ setQueueMsg(it.id, '送信失敗: ' + e.message); }
     }
   } finally { flushing = false; renderQueue(); }
@@ -262,12 +251,13 @@ document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState === 'visible' && rec && rec.state === 'recording' && !wake) {
     try { wake = await navigator.wakeLock?.request('screen'); } catch(e){} }
 });
-$('#fileIn').onchange = async e => {
+const onPick = async e => {
   const f = e.target.files[0]; if (!f) return;
   if (f.size > 50e6) { toast('大きすぎます。Googleドライブの SpeakerApp/inbox に直接入れてください'); return; }
   await enqueue(f, $('#title').value.trim() || f.name.replace(/\.[^.]+$/, ''), f.name);
   $('#title').value = ''; e.target.value = '';
 };
+$('#fileIn').onchange = onPick; $('#capIn').onchange = onPick;
 
 // ---------- 一覧 ----------
 const ST = { waiting:'解析待ち', processing:'解析中', done:'完了', error:'エラー' };

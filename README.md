@@ -3,21 +3,30 @@
 スマホでもPCでも録音でき、自宅PCの pyannote で「Aさん・Bさん…」に分け、あとから名前を付けるアプリ。
 付けた名前の声は覚えて、次の録音から「〇〇さんかも」と提案します。
 
+リポジトリは非公開のまま使います。ページは2か所から開けます。
+
+- **スマホ:** Apps Script のウェブアプリ（自分のGoogleアカウントだけが開ける）
+- **PC:** 解析プログラムが出す http://localhost:8765
+
 ```
-スマホ/PCのブラウザ（index.html）
-   ⇅  中継スクリプト（gas/Code.gs, Google Apps Script）
-Googleドライブ「SpeakerApp」フォルダ（inbox / meta / results / labels / samples）
-   ⇅  Googleドライブ（パソコン版）で同期
-自宅PC（pc/worker.py, pyannote）
+スマホ ─ Apps Script（gas/Code.gs + index.html）─┐
+                                                  Googleドライブ「SpeakerApp」（inbox / meta / results / labels / samples）
+PC ── http://localhost:8765（pc/worker.py）──────┘   ⇅ Googleドライブ（パソコン版）で同期
 ```
 
-## 1. 中継スクリプト（最初に1回）
-1. https://script.google.com で新しいプロジェクトを作り、`gas/Code.gs` の中身を貼る
-2. 関数 `setup` を選んで実行 → 権限を許可 → 実行ログに出る「合言葉」を控える（マイドライブに SpeakerApp フォルダができる）
-3. デプロイ → 新しいデプロイ → 種類「ウェブアプリ」、実行ユーザー「自分」、アクセス「全員」 → 出てきた `…/exec` のURLを控える
-   （URLを知っていても合言葉がないと使えません）
+Apps Script のページはGoogleの決まりでマイクを直接使えないため、スマホでは録音アプリで録ってから追加します
+（Androidは録音アプリが開く。iPhoneはボイスメモで録って「ファイルに保存」→ ページで選ぶ）。
+PCのページはそのまま録音できます。
 
-## 2. PC（解析役）
+## 1. Apps Script（最初に1回）
+1. https://script.google.com で新しいプロジェクトを作り、`Code.gs` に `gas/Code.gs` の中身を貼る
+2. ファイルの「＋」→ HTML で `index` という名前のファイルを作り、`index.html` の中身を貼る
+3. 関数 `setup` を選んで実行 → 権限を許可（マイドライブに SpeakerApp フォルダができる）
+4. デプロイ → 新しいデプロイ → 種類「ウェブアプリ」、実行ユーザー「自分」、アクセスできるユーザー「自分のみ」
+5. 出てきた `…/exec` のURLをスマホで開き、ホーム画面に追加
+   （index.html を直したら、Apps Script の index も貼り直して「デプロイを管理」→ 新バージョン）
+
+## 2. PC（解析とPCでの録音）
 1. Googleドライブ（パソコン版）で マイドライブ を同期（SpeakerApp が `G:\マイドライブ\SpeakerApp` などに見える状態）
 2. Python 3.10 以上と ffmpeg を入れる（例: `winget install ffmpeg`）
    NVIDIA GPU があるなら、先に PyTorch の公式ページの手順で CUDA 版 torch を入れると速くなります
@@ -28,14 +37,14 @@ Googleドライブ「SpeakerApp」フォルダ（inbox / meta / results / labels
    - Settings → Access Tokens で Read トークンを作る
 5. `config.example.json` を `config.json` にコピーし、`drive_root` と `hf_token` を書く
 6. `python worker.py` を起動したままにする（20秒ごとに新しい録音を探して解析）
+7. PCで録音するときは http://localhost:8765 を開く
 
-## 3. スマホ / PC（録音役）
-1. このページ（GitHub Pages）を開き、「設定」に中継スクリプトのURLと合言葉を入れる
-2. 「録音」で録る → 停止すると自動でドライブへ送信（電波がなくても端末に残り、あとで再送）
-3. 「一覧」→ 録音を開く → ▶で声を聞いて名前を入れて「名前を保存」
-
-スマホはホーム画面に追加しておくとアプリのように使えます。録音中は画面を消さないでください。
+## 使い方
+- 「録音」で録る（またはファイルを選ぶ）→ 自動でドライブへ送信（届かなかったら端末に残り、あとで再送）
+- 「一覧」→ 録音を開く → ▶で声を聞いて名前を入れて「名前を保存」
+- 名前を付けた声は覚え、次の録音から「〇〇さんかも」と提案します
 
 ## 設定項目（pc/config.json）
 - `threshold` 声の一致とみなす似ている度合い（0〜1、既定 0.55）。誤提案が多ければ上げる
 - `sample_seconds` 名前付け用の試聴サンプルの長さ（秒）
+- `port` PCのページの番号（既定 8765）
