@@ -147,7 +147,7 @@ function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add
 // ---------- 通信 ----------
 // Apps Script から開いたとき: google.script.run / PCの解析プログラムから開いたとき: /api
 // GitHub Pages など別の場所に置くときは、Apps Script の /exec のURLをここに入れる
-const API_URL = '';
+const API_URL = 'https://script.google.com/macros/s/AKfycbwtYJYBxdUR30AK47QOvEh_A-veVAl2H1bNgxUC2OykEqZeOM5XTsjdAXPUvt3v4cJY/exec';
 const MODE = (window.google && google.script && google.script.run) ? 'gas'
   : (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'local' : (API_URL ? 'remote' : 'none'));
 async function api(action, data = {}) {
