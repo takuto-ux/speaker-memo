@@ -5,5 +5,7 @@
   "threshold": 0.55,
   "poll_seconds": 20,
   "sample_seconds": 8,
-  "port": 8765
+  "port": 8765,
+  "transcribe": true,
+  "whisper_model": "large-v3-turbo"
 }

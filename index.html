@@ -113,6 +113,11 @@ audio{width:100%}
 .seg:active{background:var(--soft2)}
 .seg .tm{color:var(--g2);font-weight:700;font-size:12px;font-variant-numeric:tabular-nums;width:96px;flex:none}
 [data-theme=dark] .seg .tm{color:var(--acc)}
+.seg.utt{display:block;padding:11px 16px}
+.utt .uh{display:flex;align-items:center;gap:7px;font-size:13px}
+.utt .uh .tm{width:auto;margin-left:auto;font-weight:600;color:var(--sub)}
+.utt .ut{margin:5px 0 0 19px;line-height:1.7;font-size:15px;white-space:pre-wrap;word-break:break-word}
+.tnote{padding:10px 16px;font-size:12px;color:var(--sub);background:var(--soft2);border-bottom:1px solid var(--line)}
 /* tab bar（スケジュールと同じ形） */
 .tabs{position:fixed;bottom:0;left:0;right:0;z-index:30;background:var(--card);border-top:1px solid var(--line);display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom)}
 .tabs button{flex:1;max-width:260px;display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 0 7px;font-size:10px;color:#93a29a;border:none;background:none}
@@ -430,12 +435,22 @@ function renderDetail(){
       ${sg && !has ? `<button class="sug" data-acc="${L}" data-v="${esc(sg.name)}">${esc(sg.name)}さんかも（${Math.round(sg.score*100)}%）</button>` : ''}</div>`; }).join('');
   document.querySelectorAll('[data-play]').forEach(b => b.onclick = () => playSample(b.dataset.play, b));
   document.querySelectorAll('[data-acc]').forEach(b => b.onclick = () => { $(`[data-name="${b.dataset.acc}"]`).value = b.dataset.v; b.remove(); });
-  // 連続する同じ話者をまとめて表示
-  const merged = [];
-  for (const s of r.segments) { const l = merged[merged.length-1];
-    if (l && l.sp === s.sp && s.s - l.e < 1.0) l.e = s.e; else merged.push({ ...s }); }
-  $('#segs').innerHTML = merged.map(s => `<div class="seg" data-t="${s.s}"><span class="tm">${fmt(s.s)}–${fmt(s.e)}</span>
-    <span class="dot" style="background:${colorOf(s.sp)};margin-top:3px"></span><span>${esc(nameOf(s.sp))}</span></div>`).join('');
+  // 文字起こしがあれば発言を文字で、なければ連続する同じ話者をまとめて表示
+  const ts = r.transcriptStatus, tr = r.transcript || [];
+  const note = ts === 'pending' || (!ts && !tr.length) ? '文字起こしはPCで処理中です（終わると、ここに発言が文字で並びます）'
+    : ts === 'error' ? '文字起こしできませんでした: ' + (r.transcriptError || '') : '';
+  let html = note ? `<div class="tnote">${esc(note)}</div>` : '';
+  if (tr.length) {
+    html += tr.map(u => `<div class="seg utt" data-t="${u.s}"><div class="uh"><span class="dot" style="background:${colorOf(u.sp)}"></span>
+      <b>${esc(nameOf(u.sp))}</b><span class="tm">${fmt(u.s)}</span></div><div class="ut">${esc(u.text)}</div></div>`).join('');
+  } else {
+    const merged = [];
+    for (const s of r.segments) { const l = merged[merged.length-1];
+      if (l && l.sp === s.sp && s.s - l.e < 1.0) l.e = s.e; else merged.push({ ...s }); }
+    html += merged.map(s => `<div class="seg" data-t="${s.s}"><span class="tm">${fmt(s.s)}–${fmt(s.e)}</span>
+      <span class="dot" style="background:${colorOf(s.sp)};margin-top:3px"></span><span>${esc(nameOf(s.sp))}</span></div>`).join('');
+  }
+  $('#segs').innerHTML = html;
   document.querySelectorAll('.seg').forEach(el => el.onclick = () => seek(+el.dataset.t));
   $('#tl').onclick = e => { const b = e.currentTarget.getBoundingClientRect(); seek((e.clientX - b.left) / b.width * r.duration); };
 }

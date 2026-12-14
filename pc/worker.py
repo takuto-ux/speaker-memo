@@ -1,4 +1,4 @@
-"""話者分離ワーカー（PC側）
+﻿"""話者分離ワーカー（PC側）
 
 Googleドライブ（パソコン版）で同期している SpeakerApp フォルダを見張り、
 inbox/ に入った録音を pyannote で話者分離して results/ に書き出す。
@@ -28,7 +28,7 @@ from pathlib import Path
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
-AUDIO_EXT = {".webm", ".ogg", ".oga", ".mp4", ".m4a", ".mp3", ".wav", ".aac", ".flac", ".3gp", ".amr"}
+AUDIO_EXT = {".webm", ".mov", ".ogg", ".oga", ".mp4", ".m4a", ".mp3", ".wav", ".aac", ".flac", ".3gp", ".amr"}
 SR = 16000
 LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
@@ -43,6 +43,8 @@ def load_config():
     cfg.setdefault("poll_seconds", 20)
     cfg.setdefault("sample_seconds", 8)
     cfg.setdefault("port", 8765)
+    cfg.setdefault("transcribe", True)
+    cfg.setdefault("whisper_model", "large-v3-turbo")
     cfg["hf_token"] = cfg.get("hf_token") or os.environ.get("HF_TOKEN", "")
     root = Path(cfg["drive_root"])
     for sub in ("inbox", "meta", "results", "labels", "samples"):
@@ -117,6 +119,93 @@ def diarize(cfg, audio):
             if i < len(E):
                 embs[str(lab)] = E[i]
     return segs, embs
+
+
+# ---------- 文字起こし（faster-whisper） ----------
+_whisper = None
+
+
+def get_whisper(cfg):
+    global _whisper
+    if _whisper is None:
+        import torch
+        from faster_whisper import WhisperModel
+        dev = "cuda" if torch.cuda.is_available() else "cpu"
+        print(f"文字起こしモデル（{cfg['whisper_model']}）を読み込み中…（初回はダウンロードに時間がかかります）")
+        _whisper = WhisperModel(cfg["whisper_model"], device=dev,
+                                compute_type="float16" if dev == "cuda" else "int8")
+    return _whisper
+
+
+def speaker_at(segs, s, e):
+    """[s,e] と一番長く重なる話者。重ならなければ一番近い区間の話者"""
+    best, over = None, 0.0
+    for a, b, L in segs:
+        o = min(b, e) - max(a, s)
+        if o > over:
+            best, over = L, o
+    if best is None and segs:
+        mid = (s + e) / 2
+        best = min(segs, key=lambda x: 0 if x[0] <= mid <= x[1] else min(abs(x[0] - mid), abs(x[1] - mid)))[2]
+    return best or "?"
+
+
+def transcribe(cfg, audio, segs):
+    """segs: [(start, end, letter)] → [{"s","e","sp","text"}]（同じ話者の続きはまとめる）"""
+    parts, _ = get_whisper(cfg).transcribe(
+        audio, language="ja", word_timestamps=True, vad_filter=True, beam_size=5,
+        condition_on_previous_text=False)
+    out = []
+    for seg in parts:
+        words = [(float(w.start), float(w.end), w.word) for w in (seg.words or [])] or [(float(seg.start), float(seg.end), seg.text)]
+        for s, e, t in words:
+            if not t.strip():
+                continue
+            L = speaker_at(segs, s, e)
+            last = out[-1] if out else None
+            if last and last["sp"] == L and s - last["e"] < 1.5:
+                last["text"] += t
+                last["e"] = round(e, 2)
+            else:
+                out.append({"s": round(s, 2), "e": round(e, 2), "sp": L, "text": t})
+    for u in out:
+        u["text"] = u["text"].strip()
+    return [u for u in out if u["text"]]
+
+
+def add_transcript(cfg, rp, audio=None):
+    """解析済み（done）の結果に文字起こしを足す。失敗しても話者分離の結果はそのまま"""
+    res = read_json(rp)
+    if not res or res.get("status") != "done":
+        return
+    t0 = time.time()
+    print(f"文字起こし開始: {rp.stem}")
+    try:
+        if audio is None:
+            src = cfg["root"] / "inbox" / (res.get("file") or "")
+            if not res.get("file") or not src.exists():
+                raise FileNotFoundError("元の音声が見つかりません")
+            audio = decode_audio(src)
+        segs = [(x["s"], x["e"], x["sp"]) for x in res.get("segments", [])]
+        tr = transcribe(cfg, audio, segs)
+        upd = {"transcript": tr, "transcriptStatus": "done", "transcriptError": None}
+        print(f"文字起こし完了: {rp.stem}（{len(tr)}発言, {time.time() - t0:.0f}秒）")
+    except Exception as ex:
+        upd = {"transcriptStatus": "error", "transcriptError": str(ex)[:300]}
+        print(f"文字起こしエラー: {rp.stem}: {ex}")
+    res = read_json(rp)  # 処理中に書き換わっていても最新に足す（削除されていたら何もしない）
+    if res and res.get("status") == "done":
+        res.update(upd)
+        write_json(rp, res)
+
+
+def needs_transcript(root):
+    out = []
+    for rp in sorted((root / "results").glob("*.json")):
+        r = read_json(rp)
+        if r and r.get("status") == "done" and r.get("transcriptStatus") not in ("done", "error"):
+            out.append(rp)
+    return out
 
 
 # ---------- 声の照合 ----------
@@ -231,11 +320,15 @@ def process(cfg, path):
             "elapsed": round(time.time() - t0, 1),
             "segments": [{"s": round(s, 2), "e": round(e, 2), "sp": letter[lab]} for s, e, lab in sorted(segs)],
             "speakers": speakers, "suggestions": sugg,
+            "transcriptStatus": "pending" if cfg["transcribe"] else "off",
         })
         print(f"完了: {path.name}（{len(order)}人, {time.time() - t0:.0f}秒）")
     except Exception as ex:
         write_json(rp, {"id": rid, "status": "error", "error": str(ex)[:500]})
         print(f"エラー: {path.name}: {ex}")
+        return
+    if cfg["transcribe"]:
+        add_transcript(cfg, rp, audio)
 
 
 def pending(root):
@@ -417,6 +510,9 @@ def main():
             last_labels = st
         for p in pending(root):
             process(cfg, p)
+        if cfg["transcribe"]:  # 前に解析した録音にも、1件ずつ文字起こしを足す
+            for rp in needs_transcript(root)[:1]:
+                add_transcript(cfg, rp)
         if args.once:
             break
         time.sleep(cfg["poll_seconds"])
@@ -424,3 +520,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
