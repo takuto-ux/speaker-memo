@@ -2,3 +2,5 @@ pc/config.json
 pc/.uploads/
 __pycache__/
 *.tmp
+pc/worker.log
+pc/worker.pid

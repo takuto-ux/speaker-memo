@@ -14,19 +14,18 @@
 <title>話者メモ</title>
 <style>
 :root{--g:#004d36;--g2:#00704f;--gd:#00301f;--lime:#c5d800;--bg:#f1f4f2;--card:#fff;--tx:#1b2621;--sub:#6d7c75;--line:#e2e8e4;--soft:#e8f2ed;--soft2:#f7f9f8;--mute:#c4cfc9;--acc:#004d36;--red:#d63b3b;--r:14px}
-@media (prefers-color-scheme:dark){:root{--bg:#0b1210;--card:#16201c;--tx:#e4ece8;--sub:#8fa199;--line:#24312b;--soft:#1f2e28;--soft2:#121b17;--mute:#3a4a43;--acc:#7fdcb0;--red:#ff6b62;color-scheme:dark}
-  .hd,.hero-wrap{background:#0f2a20!important}
-  .hero{background:linear-gradient(135deg,#145c43,#06231a)!important}
-  .card{box-shadow:none!important;border:1px solid var(--line)}
-  .btn,.tabs button.on,.sec a,.sec button,.sug{color:var(--acc)!important}
-  .btn.pri{background:#0f7a55!important;color:#fff!important}
-  .hero .btn{color:var(--gd)!important}
-  .btn.dan{background:#3a1a19!important;color:#ff9b93!important}
-  #login{background:linear-gradient(160deg,#0f4a36,#050d0a)!important}
-  .chip.done{background:#1d3a2e!important;color:#bfe9d4!important}
-  .chip.processing,.chip.waiting{background:#3a3313!important;color:#f0dc85!important}
-  .chip.error{background:#3a1a19!important;color:#ff9b93!important}
-}
+[data-theme=dark]{--bg:#0b1210;--card:#16201c;--tx:#e4ece8;--sub:#8fa199;--line:#24312b;--soft:#1f2e28;--soft2:#121b17;--mute:#3a4a43;--acc:#7fdcb0;--red:#ff6b62;color-scheme:dark}
+[data-theme=dark] .hd,[data-theme=dark] .hero-wrap{background:#0f2a20!important}
+[data-theme=dark] .hero{background:linear-gradient(135deg,#145c43,#06231a)!important}
+[data-theme=dark] .card{box-shadow:none!important;border:1px solid var(--line)}
+[data-theme=dark] .btn,[data-theme=dark] .tabs button.on,[data-theme=dark] .sec a,[data-theme=dark] .sec button,[data-theme=dark] .sug{color:var(--acc)!important}
+[data-theme=dark] .btn.pri{background:#0f7a55!important;color:#fff!important}
+[data-theme=dark] .hero .btn{color:var(--gd)!important}
+[data-theme=dark] .btn.dan{background:#3a1a19!important;color:#ff9b93!important}
+[data-theme=dark] #login{background:linear-gradient(160deg,#0f4a36,#050d0a)!important}
+[data-theme=dark] .chip.done{background:#1d3a2e!important;color:#bfe9d4!important}
+[data-theme=dark] .chip.processing,[data-theme=dark] .chip.waiting{background:#3a3313!important;color:#f0dc85!important}
+[data-theme=dark] .chip.error{background:#3a1a19!important;color:#ff9b93!important}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;background:var(--bg);color:var(--tx);font-size:15px}
 button,input,select{font:inherit;color:inherit}
@@ -113,14 +112,27 @@ audio{width:100%}
 .seg:first-child{border-top:none}
 .seg:active{background:var(--soft2)}
 .seg .tm{color:var(--g2);font-weight:700;font-size:12px;font-variant-numeric:tabular-nums;width:96px;flex:none}
-@media (prefers-color-scheme:dark){.seg .tm{color:var(--acc)}}
+[data-theme=dark] .seg .tm{color:var(--acc)}
 /* tab bar（スケジュールと同じ形） */
 .tabs{position:fixed;bottom:0;left:0;right:0;z-index:30;background:var(--card);border-top:1px solid var(--line);display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom)}
 .tabs button{flex:1;max-width:260px;display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 0 7px;font-size:10px;color:#93a29a;border:none;background:none}
 .tabs button.on{color:var(--g)}
 #toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);background:rgba(20,35,28,.92);color:#fff;padding:10px 18px;border-radius:22px;font-size:13px;z-index:60;opacity:0;transition:opacity .25s;pointer-events:none;max-width:90vw}
 #toast.on{opacity:1}
+/* ライト／ダーク切り替え（スケジュールと同じ形） */
+.hdr{display:flex;align-items:center;gap:6px}
+.tseg{display:flex;background:rgba(255,255,255,.14);border-radius:999px;padding:3px}
+.tseg button{font-size:11px;padding:5px 11px;border-radius:999px;border:none;background:none;color:rgba(255,255,255,.8)}
+.tseg button.on{background:var(--lime);color:var(--gd);font-weight:700}
 </style>
+<script>
+// ライト／ダーク（選んだ設定はこの端末に保存）
+function applyTheme(){ const t = localStorage.getItem('sm_theme') === 'dark' ? 'dark' : 'light';
+  document.documentElement.dataset.theme = t;
+  document.querySelector('meta[name=theme-color]').content = t === 'dark' ? '#0f2a20' : '#004d36';
+  document.querySelectorAll('#themeSeg button').forEach(b => b.classList.toggle('on', b.dataset.themeSet === t)); }
+applyTheme();
+</script>
 </head>
 <body>
 <section id="login" class="hide">
@@ -132,8 +144,10 @@ audio{width:100%}
 </section>
 <header class="hd">
   <h1>話者メモ</h1>
-  <button class="icb" id="logoutBtn" title="この端末からログアウト" aria-label="ログアウト"><svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></button>
+  <div class="hdr"><div class="tseg" id="themeSeg"><button data-theme-set="light">ライト</button><button data-theme-set="dark">ダーク</button></div>
+  <button class="icb" id="logoutBtn" title="この端末からログアウト" aria-label="ログアウト"><svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></button></div>
 </header>
+<script>document.querySelectorAll('#themeSeg button').forEach(b => b.onclick = () => { localStorage.setItem('sm_theme', b.dataset.themeSet); applyTheme(); }); applyTheme();</script>
 <main>
   <!-- 録音 -->
   <section id="tab-rec">
