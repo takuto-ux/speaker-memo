@@ -47,7 +47,7 @@ def load_config():
     cfg.setdefault("whisper_model", "large-v3-turbo")
     cfg["hf_token"] = cfg.get("hf_token") or os.environ.get("HF_TOKEN", "")
     root = Path(cfg["drive_root"])
-    for sub in ("inbox", "meta", "results", "labels", "samples"):
+    for sub in ("inbox", "meta", "results", "labels", "samples", "edits"):
         (root / sub).mkdir(parents=True, exist_ok=True)
     cfg["root"] = root
     return cfg
@@ -351,6 +351,8 @@ def pending(root):
 
 
 # ---------- PC用のページとAPI（localhost のみ） ----------
+_edit_lock = threading.Lock()
+
 ID_RE = re.compile(r"^[\w.-]{1,80}$")
 
 
@@ -422,7 +424,19 @@ def api(cfg, req):
             for v in r["speakers"].values():
                 v.pop("embedding", None)
         return {"ok": True, "result": r, "labels": read_json(root / "labels" / f"{rid}.json", {}),
-                "meta": read_json(root / "meta" / f"{rid}.json", {})}
+                "meta": read_json(root / "meta" / f"{rid}.json", {}),
+                "edits": read_json(root / "edits" / f"{rid}.json", {})}
+    if a == "edit":  # 文字起こしの手直し（Apps Script の edit_ と同じ形）
+        rid = _sid(req.get("id"))
+        key = str(req.get("key") or "")
+        if not re.fullmatch(r"\d{1,6}(\.\d{1,2})?", key):
+            return {"ok": False, "error": "bad key"}
+        with _edit_lock:
+            ep = root / "edits" / f"{rid}.json"
+            edits = read_json(ep, {}) or {}
+            edits[key] = str(req.get("text") or "")[:5000]
+            write_json(ep, edits)
+        return {"ok": True, "edits": edits}
     if a == "label":
         rid = _sid(req.get("id"))
         labels = {re.sub(r"\W", "", k): str(v).strip()[:40] for k, v in (req.get("labels") or {}).items() if str(v).strip()}
@@ -444,7 +458,7 @@ def api(cfg, req):
         return {"ok": True, "names": (read_json(root / "voices_index.json", {}) or {}).get("names", [])}
     if a == "delete":
         rid = _sid(req.get("id"))
-        for sub in ("inbox", "meta", "results", "labels", "samples"):
+        for sub in ("inbox", "meta", "results", "labels", "samples", "edits"):
             for p in (root / sub).iterdir():
                 if p.name.startswith(rid + ".") or p.name.startswith(rid + "_"):
                     p.unlink()

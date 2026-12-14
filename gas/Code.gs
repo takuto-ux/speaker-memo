@@ -4,7 +4,7 @@
  * 初回だけ setup() を実行してフォルダを作り、ウェブアプリとして「自分のみ」でデプロイする。
  */
 const ROOT_NAME = 'SpeakerApp';
-const SUBS = ['inbox', 'meta', 'results', 'labels', 'samples'];
+const SUBS = ['inbox', 'meta', 'results', 'labels', 'samples', 'edits'];
 
 function setup() {
   const root = root_();
@@ -68,6 +68,7 @@ function rpc(action, req) {
       case 'list': return list_();
       case 'get': return get_(req);
       case 'label': return label_(req);
+      case 'edit': return edit_(req);
       case 'sample': return blob_(sub_('samples'), safeId_(req.id) + '_' + String(req.speaker).replace(/\W/g, '') + '.wav');
       case 'audio': return audio_(req);
       case 'names': return { ok: true, names: (readJson_(root_(), 'voices_index.json', {}).names) || [] };
@@ -157,7 +158,20 @@ function get_(req) {
   const r = readJson_(sub_('results'), id + '.json', null);
   if (r && r.speakers) Object.keys(r.speakers).forEach(k => delete r.speakers[k].embedding);
   return { ok: true, result: r, labels: readJson_(sub_('labels'), id + '.json', {}),
-           meta: readJson_(sub_('meta'), id + '.json', {}) };
+           meta: readJson_(sub_('meta'), id + '.json', {}), edits: readJson_(sub_('edits'), id + '.json', {}) };
+}
+
+/** 文字起こしの手直し: edits/{id}.json に {発言の開始秒: 直した文} を貯める */
+function edit_(req) {
+  const id = safeId_(req.id), key = String(req.key || '');
+  if (!/^\d{1,6}(\.\d{1,2})?$/.test(key)) throw new Error('bad key');
+  const lock = LockService.getScriptLock(); lock.waitLock(10000);
+  try {
+    const edits = readJson_(sub_('edits'), id + '.json', {});
+    edits[key] = String(req.text == null ? '' : req.text).slice(0, 5000);
+    writeJson_(sub_('edits'), id + '.json', edits);
+    return { ok: true, edits: edits };
+  } finally { lock.releaseLock(); }
 }
 
 function label_(req) {
@@ -198,7 +212,7 @@ function audio_(req) {
 
 function delete_(req) {
   const id = safeId_(req.id);
-  ['inbox', 'meta', 'results', 'labels', 'samples'].forEach(s => {
+  SUBS.forEach(s => {
     const it = sub_(s).getFiles();
     while (it.hasNext()) {
       const f = it.next(), n = f.getName();
