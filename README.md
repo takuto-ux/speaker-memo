@@ -35,6 +35,13 @@ GitHub Pages と PC のページはそのまま録音できます。
 6. 出てきた `…/exec` のURLをスマホで開き、ホーム画面に追加
    （index.html を直したら、Apps Script の index も貼り直して「デプロイを管理」→ 新バージョン）
 
+### Apps Script の更新（clasp で自動）
+`gas/Code.gs` や `index.html` を直したら、PCで次を実行すると Apps Script に反映され、いまのデプロイが新バージョンになります（URLは変わりません）。
+```
+powershell -ExecutionPolicy Bypass -File gas\deploy.ps1
+```
+最初に一度だけ `npm i -g @google/clasp` → `clasp login`、および https://script.google.com/home/usersettings で Apps Script API をオンにしておきます。
+
 ## 2. PC（解析とPCでの録音）
 1. Googleドライブ（パソコン版）で マイドライブ を同期（SpeakerApp が `G:\マイドライブ\SpeakerApp` などに見える状態）
 2. Python 3.10 以上と ffmpeg を入れる（例: `winget install ffmpeg`）
